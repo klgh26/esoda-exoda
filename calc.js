@@ -27,6 +27,10 @@ export const monthName = (key) => `${NOM[mi(key)]} ${key.slice(0, 4)}`;
 export const monthAcc = (key) => NOM[mi(key)].slice(0, -1); // «από Νοέμβριο»
 export const monthGen = (key) => GEN[mi(key)];
 export const monthShort = (key) => SHORT[mi(key)];
+export const daysIn = (key) => new Date(+key.slice(0, 4), +key.slice(5), 0).getDate();
+const WD = ['Κυρ', 'Δευ', 'Τρι', 'Τετ', 'Πέμ', 'Παρ', 'Σάβ'];
+// «Σάβ 13»· μέρα 0 = παλιά καταχώρηση χωρίς μέρα
+export const dayLabel = (key, d) => (d ? `${WD[new Date(+key.slice(0, 4), +key.slice(5) - 1, d).getDay()]} ${d}` : 'Χωρίς μέρα');
 
 // «1.150», «1150», «12,50», «1.150,50» → αριθμός· κενό → 0· άκυρο/αρνητικό → null
 export function parseAmount(raw) {
@@ -60,14 +64,16 @@ export function incomeOf(data, key, nowKey) {
 }
 
 export const paymentsOf = (data, key) => round(sum(Object.values(data.months[key]?.pay || {})));
+// Έξοδα κατηγορίας = λίστα καταχωρήσεων [{d: μέρα, a: ποσό}]
+export const catTotal = (list) => round(sum((list || []).map((x) => x.a)));
 export const expOf = (data, key, cat) =>
-  cat === LOANS_CAT ? paymentsOf(data, key) : data.months[key]?.exp?.[cat] || 0;
+  cat === LOANS_CAT ? paymentsOf(data, key) : catTotal(data.months[key]?.exp?.[cat]);
 
 function ownSummary(data, key, nowKey) {
   const exp = data.months[key]?.exp || {};
   const income = round(sum(incomeOf(data, key, nowKey).map((x) => x.amount)));
-  const save = exp[SAVE_CAT] || 0;
-  const other = round(sum(Object.entries(exp).filter(([c]) => c !== SAVE_CAT && c !== LOANS_CAT).map(([, v]) => v)));
+  const save = catTotal(exp[SAVE_CAT]);
+  const other = round(sum(Object.entries(exp).filter(([c]) => c !== SAVE_CAT && c !== LOANS_CAT).map(([, v]) => catTotal(v))));
   const loans = paymentsOf(data, key);
   return { income, other, loans, save, spent: round(other + loans + save) };
 }
@@ -86,7 +92,7 @@ export function summary(data, key, nowKey) {
   return { ...s, carry, available: round(carry + s.income), left: round(carry + s.income - s.spent) };
 }
 
-export const piggy = (data, key) => round(sum(keysUpTo(data, key).map((k) => data.months[k].exp?.[SAVE_CAT])));
+export const piggy = (data, key) => round(sum(keysUpTo(data, key).map((k) => catTotal(data.months[k].exp?.[SAVE_CAT]))));
 
 export function loanBalance(data, loan, key) {
   const paid = round(sum(keysUpTo(data, key).map((k) => data.months[k].pay?.[loan.id])));
@@ -107,6 +113,7 @@ export const loanHistory = (data, loan, key, n = 3) =>
 export function topCats(data, key, n = 4) {
   const exp = data.months[key]?.exp || {};
   return Object.entries(exp)
+    .map(([c, v]) => [c, catTotal(v)])
     .filter(([c, v]) => c !== SAVE_CAT && c !== LOANS_CAT && v > 0)
     .sort((a, b) => b[1] - a[1])
     .slice(0, n)
@@ -118,6 +125,10 @@ export function sanitize(obj) {
   if (!obj || obj.v !== 1 || typeof obj.months !== 'object' || !Array.isArray(obj.loans)) return null;
   const money = (v) => (typeof v === 'number' && isFinite(v) && v >= 0 ? round(v) : 0);
   const str = (v, max = 60) => String(v ?? '').slice(0, max);
+  // Παλιά μορφή (ένα ποσό ανά κατηγορία) → μία καταχώρηση «χωρίς μέρα»
+  const entries = (v) => (typeof v === 'number' ? [{ d: 0, a: v }] : Array.isArray(v) ? v : [])
+    .map((x) => ({ d: Number.isInteger(x?.d) && x.d >= 0 && x.d <= 31 ? x.d : 0, a: money(x?.a) }))
+    .filter((x) => x.a > 0);
   const loans = obj.loans
     .filter((l) => l && typeof l.id === 'string')
     .map((l) => ({ id: str(l.id, 40), name: str(l.name), initial: money(l.initial) }));
@@ -127,7 +138,7 @@ export function sanitize(obj) {
     const out = {};
     if (Array.isArray(m.income)) out.income = m.income.map((x) => ({ name: str(x?.name), amount: money(x?.amount) }));
     if (m.exp && typeof m.exp === 'object')
-      out.exp = Object.fromEntries(Object.entries(m.exp).filter(([c]) => CATS.includes(c) && c !== LOANS_CAT).map(([c, v]) => [c, money(v)]));
+      out.exp = Object.fromEntries(Object.entries(m.exp).filter(([c]) => CATS.includes(c) && c !== LOANS_CAT).map(([c, v]) => [c, entries(v)]).filter(([, v]) => v.length));
     if (m.pay && typeof m.pay === 'object')
       out.pay = Object.fromEntries(Object.entries(m.pay).filter(([id]) => loans.some((l) => l.id === id)).map(([id, v]) => [id, money(v)]));
     months[k] = out;

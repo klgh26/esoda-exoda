@@ -2,7 +2,7 @@ import * as C from './calc.js';
 
 const KEY = 'esoda-exoda:v1';
 const NOW = C.monthKey();
-const ui = { tab: 'month', key: NOW, loanForm: null };
+const ui = { tab: 'month', key: NOW, loanForm: null, open: null };
 let data = load();
 
 function load() {
@@ -17,7 +17,7 @@ function save() {
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const svg = (d) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 const I = {
-  left: svg('<path d="M15 6l-6 6 6 6"/>'), right: svg('<path d="M9 6l6 6-6 6"/>'),
+  left: svg('<path d="M15 6l-6 6 6 6"/>'), right: svg('<path d="M9 6l6 6-6 6"/>'), down: svg('<path d="M6 9l6 6 6-6"/>'),
   arrow: svg('<path d="M5 12h14M13 6l6 6-6 6"/>'), plus: svg('<path d="M12 5v14M5 12h14"/>'),
   lock: svg('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'),
   pig: svg('<path d="M5 11a7 6 0 0 1 13-2h2v4h-2a7 6 0 0 1-3 3v3h-3v-2h-2v2H7v-3a6 6 0 0 1-2-5z"/><path d="M15 10h.01"/>'),
@@ -143,6 +143,46 @@ ${list.map((it, i) => i === 0
 ${s.carry ? `<section class="card row" style="align-items:flex-start"><div class="badge">${I.arrow}</div><div class="grow" style="flex:1"><div class="row"><b>Από ${C.monthAcc(prev)}</b><b class="num ${s.carry < 0 ? 'orange' : 'mint'}">${C.fmtSigned(s.carry)}</b></div><div class="sub" style="font-size:13px">${s.carry < 0 ? 'Ο προηγούμενος μήνας βγήκε μείον, οπότε αφαιρείται από εδώ.' : 'Ό,τι περίσσεψε τον προηγούμενο μήνα μπαίνει μόνο του εδώ.'}</div></div></section>` : ''}`;
 }
 
+// Μέρα που προτείνεται: σήμερα· σε παλιό μήνα η τελευταία του, σε μελλοντικό η 1η
+const defaultDay = (k) => (k === NOW ? new Date().getDate() : k < NOW ? C.daysIn(k) : 1);
+
+function catRow(c) {
+  const k = ui.key, open = ui.open === c, list = data.months[k]?.exp?.[c] || [];
+  const btn = `<button class="row cat" data-act="cat" data-cat="${esc(c)}" aria-expanded="${open}">
+<span class="grow"><span class="t">${c}</span>${c === C.SAVE_CAT ? '<span class="sub">Πάει στον κουμπαρά</span>' : ''}</span>
+<b class="num ${list.length ? '' : 'muted'}">${C.fmt(C.catTotal(list))}</b>${I.down}</button>`;
+  if (!open) return `<div class="item">${btn}</div>`;
+  const day = defaultDay(k);
+  const days = Array.from({ length: C.daysIn(k) }, (_, i) => i + 1)
+    .map((d) => `<option value="${d}"${d === day ? ' selected' : ''}>${C.dayLabel(k, d)}</option>`).join('');
+  const rows = list.map((x, i) => [x, i]).sort((a, b) => b[0].d - a[0].d || b[1] - a[1])
+    .map(([x, i]) => `<div class="row entry num"><span>${C.dayLabel(k, x.d)}</span><b>${C.fmt(x.a)}</b><button class="iconbtn small raised" data-act="exp-del" data-i="${i}" aria-label="Διαγραφή ${C.fmt(x.a)} (${C.dayLabel(k, x.d)})">${I.x}</button></div>`).join('');
+  return `<div class="item open">${btn}
+<div class="row adder"><select class="day raised" id="ex-day" aria-label="Μέρα">${days}</select>
+<label class="amt raised"><input type="text" inputmode="decimal" autocomplete="off" id="ex-amt" aria-label="Ποσό για ${esc(c)}" placeholder="0"><span aria-hidden="true">€</span></label>
+<button class="iconbtn plus" data-act="exp-add" aria-label="Προσθήκη στο ${esc(c)}">${I.plus}</button></div>
+${rows || '<div class="sub entry">Δεν έχεις γράψει τίποτα εδώ αυτόν τον μήνα.</div>'}
+</div>`;
+}
+
+function addExpense() {
+  const inp = document.getElementById('ex-amt'), n = C.parseAmount(inp.value);
+  if (!n) { inp.closest('.amt').classList.add('bad'); return inp.focus(); }
+  ((M().exp ||= {})[ui.open] ||= []).push({ d: +document.getElementById('ex-day').value, a: n });
+  save();
+  render();
+  document.getElementById('ex-amt').focus();
+}
+
+function delExpense(i) {
+  const list = M().exp?.[ui.open], x = list?.[i];
+  if (!x || !confirm(`Να σβηστεί ${C.fmt(x.a)} (${C.dayLabel(ui.key, x.d)});`)) return;
+  list.splice(i, 1);
+  if (!list.length) delete M().exp[ui.open];
+  save();
+  render();
+}
+
 function screenExpenses() {
   const k = ui.key, { v } = vals();
   return `${header('Έξοδα')}
@@ -154,7 +194,7 @@ function screenExpenses() {
 <section class="card list">
 ${C.CATS.map((c) => c === C.LOANS_CAT
     ? `<div class="row item"><div class="grow"><div class="t">${c}</div><div class="sub">Αυτόματα από τα Δάνεια</div></div><span class="locked num">${I.lock}${out(v, 'loansCat')}</span></div>`
-    : `<div class="row item"><div class="grow"><div class="t">${c}</div>${c === C.SAVE_CAT ? '<div class="sub">Πάει στον κουμπαρά</div>' : ''}</div>${amt('exp', C.expOf(data, k, c), `Ποσό για ${c}`, `data-cat="${esc(c)}"`)}</div>`).join('')}
+    : catRow(c)).join('')}
 </section>`;
 }
 
@@ -228,7 +268,6 @@ document.addEventListener('input', (e) => {
   if (n === null) return;
   const m = M();
   if (act === 'inc') incomeList()[+t.dataset.i].amount = n;
-  else if (act === 'exp') setMoney((m.exp ||= {}), t.dataset.cat, n);
   else if (act === 'pay') { setMoney((m.pay ||= {}), t.dataset.id, n); t.closest('.card')?.querySelector('.same')?.remove(); }
   else return;
   save();
@@ -238,10 +277,11 @@ document.addEventListener('input', (e) => {
 // Στο τέλος της πληκτρολόγησης: όμορφη μορφή (1150 → 1.150)
 document.addEventListener('change', (e) => {
   const t = e.target;
-  if (!['inc', 'exp', 'pay'].includes(t.dataset.act)) return;
+  if (!['inc', 'pay'].includes(t.dataset.act)) return;
   const n = C.parseAmount(t.value);
   if (n !== null) t.value = n ? C.num(n) : '';
 });
+document.addEventListener('input', (e) => { if (e.target.id === 'ex-amt') e.target.closest('.amt').classList.toggle('bad', C.parseAmount(e.target.value) === null); });
 document.addEventListener('focusin', (e) => { if (e.target.closest?.('.amt')) e.target.select?.(); });
 
 function saveLoan() {
@@ -330,6 +370,9 @@ document.addEventListener('click', (e) => {
     case 'loan-save': return saveLoan();
     case 'loan-del': return deleteLoan();
     case 'same': (M().pay ||= {})[b.dataset.id] = Number(b.dataset.v); save(); return render();
+    case 'cat': ui.open = ui.open === b.dataset.cat ? null : b.dataset.cat; render(); return document.getElementById('ex-amt')?.focus();
+    case 'exp-add': return addExpense();
+    case 'exp-del': return delExpense(+b.dataset.i);
     case 'export': return exportData();
     case 'import': return picker.click();
   }

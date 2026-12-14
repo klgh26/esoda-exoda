@@ -1,5 +1,5 @@
 // Offline: κρατά τα αρχεία της εφαρμογής. Αλλαγή σε αρχείο → ανέβασε το VERSION.
-const VERSION = 'ee-v1';
+const VERSION = 'ee-v2';
 const FILES = [
   './', 'index.html', 'style.css', 'app.js', 'calc.js', 'manifest.webmanifest',
   ...[400, 600, 700, 800].flatMap((w) => [`fonts/manrope-greek-${w}.woff2`, `fonts/manrope-latin-${w}.woff2`]),
