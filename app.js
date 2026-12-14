@@ -380,4 +380,11 @@ document.addEventListener('click', (e) => {
 
 render();
 navigator.storage?.persist?.();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+if ('serviceWorker' in navigator) {
+  // Νέα έκδοση: έλεγχος κάθε φορά που ανοίγει ξανά (το iPhone δεν ξαναφορτώνει την εφαρμογή) και reload όταν έρθει
+  const had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js').then((reg) => {
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update(); });
+  });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) location.reload(); });
+}

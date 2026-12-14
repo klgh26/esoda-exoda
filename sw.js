@@ -1,5 +1,5 @@
 // Offline: κρατά τα αρχεία της εφαρμογής. Αλλαγή σε αρχείο → ανέβασε το VERSION.
-const VERSION = 'ee-v2';
+const VERSION = 'ee-v3';
 const FILES = [
   './', 'index.html', 'style.css', 'app.js', 'calc.js', 'manifest.webmanifest',
   ...[400, 600, 700, 800].flatMap((w) => [`fonts/manrope-greek-${w}.woff2`, `fonts/manrope-latin-${w}.woff2`]),
@@ -7,7 +7,7 @@ const FILES = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -18,11 +18,12 @@ self.addEventListener('activate', (e) => {
   );
 });
 
-// Πρώτα το δίκτυο (για να παίρνει τις νέες εκδόσεις), αλλιώς η αποθήκη (offline)
+// Πρώτα το δίκτυο (για να παίρνει τις νέες εκδόσεις), αλλιώς η αποθήκη (offline).
+// cache:'no-cache' = ρωτά πάντα τον server· αλλιώς το GitHub Pages (max-age=600) δίνει την παλιά έκδοση για 10′.
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(
-    fetch(e.request)
+    fetch(e.request.url, { cache: 'no-cache' })
       .then((res) => {
         if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(e.request, copy)); }
         return res;
